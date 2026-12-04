@@ -7,8 +7,8 @@ ARG PARENT_VERSION
 LABEL uk.gov.defra.parent-image=defradigital/dotnetcore-development:${PARENT_VERSION}
 
 COPY --chown=dotnet:dotnet . .
-RUN dotnet test Backend.Api.Test
-RUN dotnet publish Backend.Api -c Release -o /home/dotnet/publish /p:UseAppHost=false
+RUN dotnet test DevHubLivestockRegService.Test
+RUN dotnet publish DevHubLivestockRegService -c Release -o /home/dotnet/publish /p:UseAppHost=false
 
 # Final production image
 FROM defradigital/dotnetcore:${PARENT_VERSION} AS production
@@ -32,4 +32,4 @@ USER dotnet
 ARG PORT
 ENV ASPNETCORE_HTTP_PORTS=${PORT}
 EXPOSE ${PORT}
-ENTRYPOINT ["dotnet", "Backend.Api.dll"]
+ENTRYPOINT ["dotnet", "DevHubLivestockRegService.dll"]
