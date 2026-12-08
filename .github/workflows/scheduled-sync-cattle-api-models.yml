@@ -1,0 +1,18 @@
+name: Scheduled Sync Cattle API Models
+
+on:
+  schedule:
+    # Every Sunday at 00:00 UTC
+    - cron: '0 0 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Build cattle spec and regenerate models
+    uses: ./.github/workflows/sync-cattle-api-models.yml
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read

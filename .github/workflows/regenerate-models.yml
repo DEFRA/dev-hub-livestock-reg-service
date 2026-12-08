@@ -1,0 +1,66 @@
+name: Regenerate NSwag Models
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Regenerate Models.g.cs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      MODELS_DIR: DevHubLivestockRegService/DevHub/Models
+      BRANCH: chore/regenerate-nswag-models
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.x
+
+      - name: Restore NSwag tool
+        run: dotnet tool restore
+
+      - name: Download API spec
+        uses: actions/download-artifact@v4
+        with:
+          name: cattle-openapi
+          path: ${{ runner.temp }}/spec
+
+      - name: Generate models
+        run: |
+          cp "$RUNNER_TEMP/spec/Api.json" "$MODELS_DIR/Api.json"
+          mkdir -p "$MODELS_DIR/Generated"
+          dotnet tool run nswag run "$MODELS_DIR/nswag.json"
+
+      - name: Remove temporary API spec
+        if: ${{ always() }}
+        run: rm -f "$MODELS_DIR/Api.json"
+
+      - name: Create pull request if models changed
+        run: |
+          git add "$MODELS_DIR/Generated/Models.g.cs"
+          if git diff --cached --quiet; then
+            echo "No changes to Models.g.cs; nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git commit -m "chore: regenerate NSwag models" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          git push --force-with-lease origin "$BRANCH"
+          gh pr create \
+            --base "${{ github.ref_name }}" \
+            --head "$BRANCH" \
+            --title "chore: regenerate NSwag models" \
+            --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered manually from \`${{ github.ref_name }}\`)." \
+            || gh pr edit "$BRANCH" --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\`."

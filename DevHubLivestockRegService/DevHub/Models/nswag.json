@@ -1,0 +1,33 @@
+{
+  "runtime": "Net100",
+  "defaultVariables": null,
+  "documentGenerator": {
+    "fromDocument": {
+      "url": "./Api.json",
+      "output": null,
+      "newLineBehavior": "Auto"
+    }
+  },
+  "codeGenerators": {
+    "openApiToCSharpClient": {
+      "namespace": "LisFacadeApiBackend.Facade.Models.NSwagTest",
+      "output": "./Generated/Models.g.cs",
+      "generateClientClasses": false,
+      "generateClientInterfaces": false,
+      "generateDtoTypes": true,
+      "jsonLibrary": "SystemTextJson",
+      "generateNullableReferenceTypes": true,
+      "generateOptionalPropertiesAsNullable": false,
+      "generateDataAnnotations": true,
+      "generateJsonMethods": false,
+      "generateDefaultValues": false,
+      "dateType": "DateOnly",
+      "dateTimeType": "System.DateTimeOffset",
+      "arrayType": "System.Collections.Generic.List",
+      "dictionaryType": "System.Collections.Generic.Dictionary",
+      "propertyNameGenerator": "PascalCase",
+      "excludedTypeNames": [],
+      "newLineBehavior": "Auto"
+    }
+  }
+}

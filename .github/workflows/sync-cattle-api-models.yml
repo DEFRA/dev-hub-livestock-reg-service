@@ -1,0 +1,74 @@
+name: Sync Cattle API Models
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build-spec:
+    name: Build cattle OpenAPI document
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out lis-api-cattle
+        uses: actions/checkout@v5
+        with:
+          repository: DEFRA/lis-api-cattle
+          ref: main
+          path: lis-api-cattle
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: lis-api-cattle/global.json
+
+      - name: Build solution
+        id: build
+        continue-on-error: true
+        run: dotnet build lis-api-cattle/Cattle.slnx
+
+      - name: Stage OpenAPI document
+        id: stage
+        if: ${{ steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p spec-out
+          if [ -f lis-api-cattle/src/Api/obj/Api.json ]; then
+            cp lis-api-cattle/src/Api/obj/Api.json spec-out/Api.json
+            echo "staged=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download last successful OpenAPI document from main
+        if: ${{ steps.stage.outputs.staged != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo "::warning::Cattle build failed or produced no Api.json; using the last successful spec from main"
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=cattle-openapi&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [ -z "$run_id" ]; then
+            echo "::error::Build failed and there is no unexpired cattle-openapi artifact from main to fall back to"
+            exit 1
+          fi
+          mkdir -p spec-out
+          gh run download "$run_id" --name cattle-openapi --dir spec-out
+
+      - name: Upload OpenAPI document
+        uses: actions/upload-artifact@v4
+        with:
+          name: cattle-openapi
+          path: spec-out/Api.json
+          if-no-files-found: error
+
+  regenerate-models:
+    name: Regenerate models from cattle spec
+    needs: build-spec
+    uses: ./.github/workflows/regenerate-models.yml
+    permissions:
+      contents: write
+      pull-requests: write
