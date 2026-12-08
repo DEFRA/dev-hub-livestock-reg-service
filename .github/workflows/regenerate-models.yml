@@ -27,6 +27,13 @@ jobs:
           dotnet-version: |
             10.x
 
+      - name: Diagnose .NET runtime (temporary)
+        run: |
+          which dotnet
+          echo "DOTNET_ROOT=$DOTNET_ROOT"
+          dotnet --list-runtimes
+          dotnet --list-sdks
+
       - name: Restore NSwag tool
         run: dotnet tool restore
 
