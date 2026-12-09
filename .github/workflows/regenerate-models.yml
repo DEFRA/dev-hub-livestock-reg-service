@@ -66,11 +66,59 @@ jobs:
         env:
           SOURCE_BRANCH: ${{ github.ref_name }}
         run: |
-          git add "$MODELS_DIR/Generated/Models.g.cs"
+          MODELS_FILE="$MODELS_DIR/Generated/Models.g.cs"
+          git add "$MODELS_FILE"
           if git diff --cached --quiet; then
             echo "No changes to Models.g.cs; nothing to do."
+            {
+              echo "### Model changes"
+              echo
+              echo "No changes to \`Models.g.cs\`."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+
+          DIFF=$(git diff --cached -U0 -- "$MODELS_FILE")
+          ADDED=$(grep -E '^\+\s*public ' <<< "$DIFF" | sed -E 's/^\+\s*//' || true)
+          REMOVED=$(grep -E '^-\s*public ' <<< "$DIFF" | sed -E 's/^-\s*//' || true)
+          ATTRS_ADDED=$(grep -cE '^\+.*JsonNumberHandling' <<< "$DIFF" || true)
+          count() { if [ -z "$1" ]; then echo 0; else grep -c '' <<< "$1"; fi; }
+
+          SUMMARY_FILE="$RUNNER_TEMP/model-summary.md"
+          {
+            echo "### Model changes"
+            echo
+            echo '```'
+            git diff --cached --stat -- "$MODELS_FILE"
+            echo '```'
+            echo
+            echo "- Declarations added: $(count "$ADDED")"
+            echo "- Declarations removed: $(count "$REMOVED")"
+            echo "- JsonNumberHandling attributes added: ${ATTRS_ADDED:-0}"
+            echo
+            echo "<details><summary>Added declarations</summary>"
+            echo
+            echo '```csharp'
+            printf '%s\n' "$ADDED" | sed -n '1,200p'
+            echo '```'
+            echo "</details>"
+            echo
+            echo "<details><summary>Removed declarations</summary>"
+            echo
+            echo '```csharp'
+            printf '%s\n' "$REMOVED" | sed -n '1,200p'
+            echo '```'
+            echo "</details>"
+          } > "$SUMMARY_FILE"
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+          BODY_FILE="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
+            echo
+            cat "$SUMMARY_FILE"
+          } > "$BODY_FILE"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           PR_BRANCH="$BRANCH-$SOURCE_BRANCH"
@@ -81,5 +129,5 @@ jobs:
             --base "$SOURCE_BRANCH" \
             --head "$PR_BRANCH" \
             --title "chore: regenerate NSwag models" \
-            --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)." \
-            || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
+            --body-file "$BODY_FILE" \
+            || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body-file "$BODY_FILE"
