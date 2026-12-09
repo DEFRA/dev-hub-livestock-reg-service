@@ -42,6 +42,22 @@ jobs:
           mkdir -p "$MODELS_DIR/Generated"
           dotnet tool run nswag run "$MODELS_DIR/nswag.json"
 
+      - name: Add JsonNumberHandling to number/string fields
+        run: |
+          python3 .github/skills/nswag-json-number-handling/scripts/add_json_number_handling.py \
+            --spec "$MODELS_DIR/Api.json" \
+            --models "$MODELS_DIR/Generated/Models.g.cs" | tee "$RUNNER_TEMP/number-handling.log"
+          {
+            echo "### JsonNumberHandling step"
+            echo '```'
+            cat "$RUNNER_TEMP/number-handling.log"
+            echo '```'
+            echo "Modified files:"
+            git status --porcelain -- "$MODELS_DIR/Generated/Models.g.cs"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Modified files:"
+          git status --porcelain -- "$MODELS_DIR/Generated/Models.g.cs"
+
       - name: Remove temporary API spec
         if: ${{ always() }}
         run: rm -f "$MODELS_DIR/Api.json"
