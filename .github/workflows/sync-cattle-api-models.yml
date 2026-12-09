@@ -14,7 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
     steps:
       - name: Check out lis-api-cattle
         uses: actions/checkout@v5
@@ -22,6 +21,7 @@ jobs:
           repository: DEFRA/lis-api-cattle
           ref: main
           path: lis-api-cattle
+          fetch-depth: 10
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
@@ -44,21 +44,23 @@ jobs:
             echo "staged=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Download last successful OpenAPI document from main
+      - name: Build most recent passing cattle commit
         if: ${{ steps.stage.outputs.staged != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+        working-directory: lis-api-cattle
         run: |
-          echo "::warning::Cattle build failed or produced no Api.json; using the last successful spec from main"
-          run_id=$(gh api "repos/$REPO/actions/artifacts?name=cattle-openapi&per_page=100" \
-            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id // empty')
-          if [ -z "$run_id" ]; then
-            echo "::error::Build failed and there is no unexpired cattle-openapi artifact from main to fall back to"
-            exit 1
-          fi
-          mkdir -p spec-out
-          gh run download "$run_id" --name cattle-openapi --dir spec-out
+          echo "::warning::Cattle build failed or produced no Api.json; building the most recent passing commit"
+          mkdir -p "$GITHUB_WORKSPACE/spec-out"
+          for sha in $(git rev-list --max-count=10 HEAD); do
+            git checkout -q "$sha"
+            if dotnet build Cattle.slnx && [ -f src/Api/obj/Api.json ]; then
+              cp src/Api/obj/Api.json "$GITHUB_WORKSPACE/spec-out/Api.json"
+              echo "Using Api.json built from $sha"
+              exit 0
+            fi
+            echo "Build failed or produced no Api.json at $sha; trying the previous commit"
+          done
+          echo "::error::No passing cattle build in the last 10 commits, models have not been updated"
+          exit 1
 
       - name: Upload OpenAPI document
         uses: actions/upload-artifact@v4
