@@ -31,8 +31,7 @@ jobs:
       - name: Build solution
         id: build
         continue-on-error: true
-        # TEMP: forced failure to test the fallback path. Revert before merging.
-        run: exit 1 # dotnet build lis-api-cattle/Cattle.slnx
+        run: dotnet build lis-api-cattle/Cattle.slnx
 
       - name: Stage OpenAPI document
         id: stage
