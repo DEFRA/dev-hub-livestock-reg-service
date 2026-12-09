@@ -63,6 +63,8 @@ jobs:
         run: rm -f "$MODELS_DIR/Api.json"
 
       - name: Create pull request if models changed
+        env:
+          SOURCE_BRANCH: ${{ github.ref_name }}
         run: |
           git add "$MODELS_DIR/Generated/Models.g.cs"
           if git diff --cached --quiet; then
@@ -71,12 +73,13 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$BRANCH"
+          PR_BRANCH="$BRANCH-$SOURCE_BRANCH"
+          git checkout -B "$PR_BRANCH"
           git commit -m "chore: regenerate NSwag models" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
-          git push --force-with-lease origin "$BRANCH"
+          git push --force-with-lease origin "$PR_BRANCH"
           gh pr create \
-            --base "${{ github.ref_name }}" \
-            --head "$BRANCH" \
+            --base "$SOURCE_BRANCH" \
+            --head "$PR_BRANCH" \
             --title "chore: regenerate NSwag models" \
-            --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered manually from \`${{ github.ref_name }}\`)." \
-            || gh pr edit "$BRANCH" --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\`."
+            --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)." \
+            || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."

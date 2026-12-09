@@ -43,7 +43,8 @@ because client generation is disabled in `nswag.json`, so they are not patched.
 3. `Remove temporary API spec` deletes the copy in the Models folder. It runs after the
    script, even if an earlier step failed.
 4. `Create pull request if models changed` stages `Models.g.cs`, so the patched file is
-   included in the PR.
+   included in the PR. It pushes to `chore/regenerate-nswag-models-<branch>` and opens a PR
+   whose base is the branch the run was on.
 
 To check the result in CI, open the run's step summary, or look at the "Add JsonNumberHandling"
 step log. Expect one `attribute added` line per targeted property, and an `Updated ...` line
