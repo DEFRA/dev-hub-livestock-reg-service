@@ -99,6 +99,8 @@ jobs:
           ATTRS_ADDED=$(grep -cE '^\+.*JsonNumberHandling' <<< "$DIFF" || true)
           count() { if [ -z "$1" ]; then echo 0; else grep -c '' <<< "$1"; fi; }
 
+          NUMBER_HANDLING=$(grep ': attribute added$' "$RUNNER_TEMP/number-handling.log" | sed -E 's/: attribute added$//; s/^/- /' || true)
+
           SUMMARY_FILE="$RUNNER_TEMP/model-summary.md"
           {
             echo "### Model changes"
@@ -123,6 +125,11 @@ jobs:
             echo '```csharp'
             printf '%s\n' "$REMOVED" | sed -n '1,200p'
             echo '```'
+            echo "</details>"
+            echo
+            echo "<details><summary>Properties updated with JsonNumberHandling ($(count "$NUMBER_HANDLING"))</summary>"
+            echo
+            printf '%s\n' "$NUMBER_HANDLING" | sed -n '1,200p'
             echo "</details>"
           } > "$SUMMARY_FILE"
           cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
