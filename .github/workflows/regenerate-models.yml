@@ -127,12 +127,7 @@ jobs:
           } > "$SUMMARY_FILE"
           cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
 
-          BODY_FILE="$RUNNER_TEMP/pr-body.md"
-          {
-            echo "Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
-            echo
-            cat "$SUMMARY_FILE"
-          } > "$BODY_FILE"
+          PR_BODY="Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
 
           git commit -m "chore: regenerate NSwag models" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
           git push origin "$PR_BRANCH"
@@ -140,5 +135,6 @@ jobs:
             --base "$SOURCE_BRANCH" \
             --head "$PR_BRANCH" \
             --title "chore: regenerate NSwag models" \
-            --body-file "$BODY_FILE" \
-            || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body-file "$BODY_FILE"
+            --body "$PR_BODY" \
+            || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body "$PR_BODY"
+          gh pr comment "$PR_BRANCH" --body-file "$SUMMARY_FILE"
