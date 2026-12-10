@@ -31,7 +31,7 @@ jobs:
           for id in $run_ids; do
             [ "$id" = "$CURRENT_RUN_ID" ] && continue
             passed=$(gh api "repos/$REPO/actions/runs/$id/jobs" --paginate \
-              --jq '.jobs[].steps[] | select(.name == "Build solution" and .conclusion == "success") | .name')
+              --jq '.jobs[].steps[]? | select(.name == "Record passing cattle build" and .conclusion == "success") | .name')
             if [ -n "$passed" ]; then
               echo "Run $id already built the cattle spec since $since; skipping."
               echo "should_run=false" >> "$GITHUB_OUTPUT"

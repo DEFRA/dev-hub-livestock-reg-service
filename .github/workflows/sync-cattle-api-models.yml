@@ -42,6 +42,10 @@ jobs:
             echo "staged=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Record passing cattle build
+        if: ${{ steps.build.outcome == 'success' && steps.stage.outputs.staged == 'true' }}
+        run: echo "Cattle spec built and staged from the latest commit."
+
       - name: Build most recent passing cattle commit
         if: ${{ steps.stage.outputs.staged != 'true' }}
         working-directory: lis-api-cattle

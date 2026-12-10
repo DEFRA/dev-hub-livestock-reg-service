@@ -13,8 +13,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       MODELS_DIR: DevHubLivestockRegService/DevHub/Models
       BRANCH: chore/regenerate-nswag-models
     steps:
@@ -43,6 +43,7 @@ jobs:
           dotnet tool run nswag run "$MODELS_DIR/nswag.json"
 
       - name: Add JsonNumberHandling to number/string fields
+        shell: bash
         run: |
           python3 .github/skills/nswag-json-number-handling/scripts/add_json_number_handling.py \
             --spec "$MODELS_DIR/Api.json" \
@@ -64,11 +65,13 @@ jobs:
 
       - name: Create pull request if models changed
         env:
+          GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ github.ref_name }}
         run: |
           MODELS_FILE="$MODELS_DIR/Generated/Models.g.cs"
           GENERATED_FILE="$RUNNER_TEMP/Models.g.cs"
           PR_BRANCH="$BRANCH-$SOURCE_BRANCH"
+          PR_BODY="Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -85,6 +88,20 @@ jobs:
           git add "$MODELS_FILE"
           if git diff --cached --quiet; then
             echo "No changes to Models.g.cs compared with $START_POINT; nothing to do."
+            # A previous run may have pushed the branch but failed to open the PR, so make sure one is open.
+            OPEN_PRS=$(gh pr list --head "$PR_BRANCH" --state open --json number --jq 'length')
+            if [ "$OPEN_PRS" = "0" ] \
+              && git fetch --no-tags origin "+refs/heads/$SOURCE_BRANCH:refs/remotes/origin/$SOURCE_BRANCH" 2>/dev/null \
+              && ! git diff --quiet "origin/$SOURCE_BRANCH" -- "$MODELS_FILE"; then
+              echo "No open PR for $PR_BRANCH, but its models differ from $SOURCE_BRANCH; creating PR."
+              gh pr create \
+                --base "$SOURCE_BRANCH" \
+                --head "$PR_BRANCH" \
+                --title "chore: regenerate NSwag models" \
+                --body "$PR_BODY"
+              # Pull requests opened with GITHUB_TOKEN don't trigger pull_request workflows, so run the checks explicitly.
+              gh workflow run check-pull-request.yml --ref "$PR_BRANCH"
+            fi
             {
               echo "### Model changes"
               echo
@@ -134,8 +151,6 @@ jobs:
           } > "$SUMMARY_FILE"
           cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
 
-          PR_BODY="Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
-
           git commit -m "chore: regenerate NSwag models" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
           git push origin "$PR_BRANCH"
           gh pr create \
@@ -145,3 +160,4 @@ jobs:
             --body "$PR_BODY" \
             || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body "$PR_BODY"
           gh pr comment "$PR_BRANCH" --body-file "$SUMMARY_FILE"
+          gh workflow run check-pull-request.yml --ref "$PR_BRANCH"
