@@ -3,6 +3,7 @@ name: Sync Cattle API Models
 on:
   workflow_dispatch:
   workflow_call:
+  push:
 
 permissions:
   contents: read
@@ -78,3 +79,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
