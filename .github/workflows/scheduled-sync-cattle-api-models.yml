@@ -1,0 +1,52 @@
+name: Scheduled Sync Cattle API Models
+
+on:
+  schedule:
+    # Sunday to Wednesday at 00:00 UTC: the first attempt plus three daily retries.
+    # The check-retry job skips the sync if a build has already passed in that window.
+    - cron: '0 0 * * 0-3'
+
+permissions:
+  contents: read
+
+jobs:
+  check-retry:
+    name: Check whether a retry is needed
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Look for a passing build in the last 3 days
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_FILE: scheduled-sync-cattle-api-models.yml
+        run: |
+          since=$(date -u -d '3 days ago' +%F)
+          run_ids=$(gh run list --repo "$REPO" --workflow "$WORKFLOW_FILE" --created ">=$since" --limit 50 --json databaseId --jq '.[].databaseId')
+          for id in $run_ids; do
+            [ "$id" = "$CURRENT_RUN_ID" ] && continue
+            passed=$(gh api "repos/$REPO/actions/runs/$id/jobs" --paginate \
+              --jq '.jobs[].steps[]? | select(.name == "Record passing cattle build" and .conclusion == "success") | .name')
+            if [ -n "$passed" ]; then
+              echo "Run $id already built the cattle spec since $since; skipping."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No passing build since $since; running the sync."
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+
+  sync:
+    name: Build cattle spec and regenerate models
+    needs: check-retry
+    if: ${{ needs.check-retry.outputs.should_run == 'true' }}
+    uses: ./.github/workflows/sync-cattle-api-models.yml
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write

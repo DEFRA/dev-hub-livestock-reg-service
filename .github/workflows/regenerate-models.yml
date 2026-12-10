@@ -1,0 +1,147 @@
+name: Regenerate NSwag Models
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Regenerate Models.g.cs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      MODELS_DIR: DevHubLivestockRegService/DevHub/Models
+      BRANCH: chore/regenerate-nswag-models
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.x
+
+      - name: Restore NSwag tool
+        run: dotnet tool restore
+
+      - name: Download API spec
+        uses: actions/download-artifact@v4
+        with:
+          name: cattle-openapi
+          path: ${{ runner.temp }}/spec
+
+      - name: Generate models
+        run: |
+          cp "$RUNNER_TEMP/spec/Api.json" "$MODELS_DIR/Api.json"
+          mkdir -p "$MODELS_DIR/Generated"
+          dotnet tool run nswag run "$MODELS_DIR/nswag.json"
+
+      - name: Add JsonNumberHandling to number/string fields
+        shell: bash
+        run: |
+          python3 .github/skills/nswag-json-number-handling/scripts/add_json_number_handling.py \
+            --spec "$MODELS_DIR/Api.json" \
+            --models "$MODELS_DIR/Generated/Models.g.cs" | tee "$RUNNER_TEMP/number-handling.log"
+          {
+            echo "### JsonNumberHandling step"
+            echo '```'
+            cat "$RUNNER_TEMP/number-handling.log"
+            echo '```'
+            echo "Modified files:"
+            git status --porcelain -- "$MODELS_DIR/Generated/Models.g.cs"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Modified files:"
+          git status --porcelain -- "$MODELS_DIR/Generated/Models.g.cs"
+
+      - name: Remove temporary API spec
+        if: ${{ always() }}
+        run: rm -f "$MODELS_DIR/Api.json"
+
+      - name: Create pull request if models changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+        run: |
+          MODELS_FILE="$MODELS_DIR/Generated/Models.g.cs"
+          GENERATED_FILE="$RUNNER_TEMP/Models.g.cs"
+          PR_BRANCH="$BRANCH-$SOURCE_BRANCH"
+          PR_BODY="Regenerated \`Generated/Models.g.cs\` from the cattle OpenAPI spec via \`nswag.json\` (triggered from \`$SOURCE_BRANCH\`)."
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Rebuild the branch from the source branch so validation uses its current workflows and code.
+          # A previous run may have left the branch behind, so its contents are discarded.
+          cp "$MODELS_FILE" "$GENERATED_FILE"
+          rm -f "$MODELS_FILE"
+          git fetch --no-tags origin "+refs/heads/$SOURCE_BRANCH:refs/remotes/origin/$SOURCE_BRANCH"
+          git checkout -q -B "$PR_BRANCH" "origin/$SOURCE_BRANCH"
+          cp "$GENERATED_FILE" "$MODELS_FILE"
+          git add "$MODELS_FILE"
+          if git diff --cached --quiet; then
+            echo "No changes to Models.g.cs compared with $SOURCE_BRANCH; nothing to do."
+            {
+              echo "### Model changes"
+              echo
+              echo "No changes to \`Models.g.cs\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          DIFF=$(git diff --cached -U0 -- "$MODELS_FILE")
+          ADDED=$(grep -E '^\+\s*public ' <<< "$DIFF" | sed -E 's/^\+\s*//' || true)
+          REMOVED=$(grep -E '^-\s*public ' <<< "$DIFF" | sed -E 's/^-\s*//' || true)
+          ATTRS_ADDED=$(grep -cE '^\+.*JsonNumberHandling' <<< "$DIFF" || true)
+          count() { if [ -z "$1" ]; then echo 0; else grep -c '' <<< "$1"; fi; }
+
+          NUMBER_HANDLING=$(grep ': attribute added$' "$RUNNER_TEMP/number-handling.log" | sed -E 's/: attribute added$//; s/^/- /' || true)
+
+          SUMMARY_FILE="$RUNNER_TEMP/model-summary.md"
+          {
+            echo "### Model changes"
+            echo
+            echo '```'
+            git diff --cached --stat -- "$MODELS_FILE"
+            echo '```'
+            echo
+            echo "- Declarations added: $(count "$ADDED")"
+            echo "- Declarations removed: $(count "$REMOVED")"
+            echo "- JsonNumberHandling attributes added: ${ATTRS_ADDED:-0}"
+            echo
+            echo "<details><summary>Added declarations</summary>"
+            echo
+            echo '```csharp'
+            printf '%s\n' "$ADDED" | sed -n '1,200p'
+            echo '```'
+            echo "</details>"
+            echo
+            echo "<details><summary>Removed declarations</summary>"
+            echo
+            echo '```csharp'
+            printf '%s\n' "$REMOVED" | sed -n '1,200p'
+            echo '```'
+            echo "</details>"
+            echo
+            echo "<details><summary>Properties updated with JsonNumberHandling ($(count "$NUMBER_HANDLING"))</summary>"
+            echo
+            printf '%s\n' "$NUMBER_HANDLING" | sed -n '1,200p'
+            echo "</details>"
+          } > "$SUMMARY_FILE"
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+          git commit -m "chore: regenerate NSwag models" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          # The branch was rebuilt from the source branch, so it can't fast-forward the previous remote branch.
+          git push --force origin "$PR_BRANCH"
+          gh pr create \
+            --base "$SOURCE_BRANCH" \
+            --head "$PR_BRANCH" \
+            --title "chore: regenerate NSwag models" \
+            --body "$PR_BODY" \
+            || gh pr edit "$PR_BRANCH" --base "$SOURCE_BRANCH" --body "$PR_BODY"
+          gh pr comment "$PR_BRANCH" --body-file "$SUMMARY_FILE"
+          gh workflow run check-pull-request.yml --ref "$PR_BRANCH"

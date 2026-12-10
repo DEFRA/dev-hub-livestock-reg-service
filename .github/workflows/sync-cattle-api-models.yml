@@ -1,0 +1,81 @@
+name: Sync Cattle API Models
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build-spec:
+    name: Build cattle OpenAPI document
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out lis-api-cattle
+        uses: actions/checkout@v5
+        with:
+          repository: DEFRA/lis-api-cattle
+          ref: main
+          path: lis-api-cattle
+          fetch-depth: 10
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: lis-api-cattle/global.json
+
+      - name: Build solution
+        id: build
+        continue-on-error: true
+        run: dotnet build lis-api-cattle/Cattle.slnx
+
+      - name: Stage OpenAPI document
+        id: stage
+        if: ${{ steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p spec-out
+          if [ -f lis-api-cattle/src/Api/obj/Api.json ]; then
+            cp lis-api-cattle/src/Api/obj/Api.json spec-out/Api.json
+            echo "staged=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record passing cattle build
+        if: ${{ steps.build.outcome == 'success' && steps.stage.outputs.staged == 'true' }}
+        run: echo "Cattle spec built and staged from the latest commit."
+
+      - name: Build most recent passing cattle commit
+        if: ${{ steps.stage.outputs.staged != 'true' }}
+        working-directory: lis-api-cattle
+        run: |
+          echo "::warning::Cattle build failed or produced no Api.json; building the most recent passing commit"
+          mkdir -p "$GITHUB_WORKSPACE/spec-out"
+          for sha in $(git rev-list --max-count=10 HEAD); do
+            git checkout -q "$sha"
+            if dotnet build Cattle.slnx && [ -f src/Api/obj/Api.json ]; then
+              cp src/Api/obj/Api.json "$GITHUB_WORKSPACE/spec-out/Api.json"
+              echo "Using Api.json built from $sha"
+              exit 0
+            fi
+            echo "Build failed or produced no Api.json at $sha; trying the previous commit"
+          done
+          echo "::error::No passing cattle build in the last 10 commits, models have not been updated"
+          exit 1
+
+      - name: Upload OpenAPI document
+        uses: actions/upload-artifact@v4
+        with:
+          name: cattle-openapi
+          path: spec-out/Api.json
+          if-no-files-found: error
+
+  regenerate-models:
+    name: Regenerate models from cattle spec
+    needs: build-spec
+    uses: ./.github/workflows/regenerate-models.yml
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
